@@ -8,12 +8,13 @@ import (
 	"os"
 	"regexp"
 	"time"
+	"path/filepath"
 )
 
 var cache = expirable.NewLRU[string, string](1, nil, time.Hour*24)
 
 func GetMusicToken(instance *WrapperInstance) (string, error) {
-	token, err := os.ReadFile(fmt.Sprintf("data/wrapper/rootfs/data/instances/%s/MUSIC_TOKEN", instance.Id))
+	token, err := os.ReadFile(fmt.Sprintf(filepath.Join(DATA_DIR, "instances/%s/MUSIC_TOKEN"), instance.Id))
 	if err != nil {
 		return "", err
 	}

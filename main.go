@@ -18,6 +18,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"path/filepath"
 )
 
 var (
@@ -25,6 +26,9 @@ var (
 	DeviceInfo           string
 	Ready                bool
 	ShouldStartInstances int
+	WRAPPER_BINARY       string
+	DATA_DIR             string
+	DEV_DIR              string
 )
 
 type server struct {
@@ -500,10 +504,12 @@ func newServer() *server {
 func main() {
 	var host = flag.String("host", "localhost", "host of gRPC server")
 	var port = flag.Int("port", 8080, "port of gRPC server")
-	var mirror = flag.Bool("mirror", false, "use mirror to download wrapper and file (for Chinese users)")
 	var debug = flag.Bool("debug", false, "enable debug output")
 	var prepare = flag.Bool("prepare", false, "only download required files")
 	flag.StringVar(&PROXY, "proxy", "", "proxy for wrapper and manager")
+	flag.StringVar(&DATA_DIR, "data-dir", "./data", "the data directory which is passed to the wrapper")
+	flag.StringVar(&DEV_DIR, "device-dir", "./dev", "the directory where wrapper will create its devices")
+	flag.StringVar(&WRAPPER_BINARY, "wrapper-binary", "", "path to the wrapper executable")
 	flag.StringVar(&DeviceInfo, "device-info", "Music/5.0.2/Android/10/Pixel 10/7663314/en-US/en-US/dc28071e371c439e", "device info for wrapper")
 	flag.Parse()
 
@@ -522,16 +528,7 @@ func main() {
 		log.Panicln("root permission required")
 	}
 
-	if _, err := os.Stat("data/wrapper/wrapper"); errors.Is(err, os.ErrNotExist) {
-		log.Warn("wrapper does not exist, downloading...")
-		err = os.MkdirAll("data/wrapper", 0777)
-		if err != nil {
-			panic(err)
-		}
-		PrepareWrapper(*mirror)
-	}
-
-	if _, err := os.Stat("data/storefront_ids.json"); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(DATA_DIR, "storefront_ids.json")); errors.Is(err, os.ErrNotExist) {
 		log.Warn("storefront ids file dose not exist, downloading...")
 		DownloadStorefrontIds()
 	}
@@ -543,7 +540,7 @@ func main() {
 	WMDispatcher = NewDispatcher()
 
 	Instances = make([]*WrapperInstance, 0)
-	if _, err := os.Stat("data/instances.json"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(DATA_DIR, "instances.json")); !errors.Is(err, os.ErrNotExist) {
 		instancesInFile := LoadInstance()
 		ShouldStartInstances = len(instancesInFile)
 		for _, inst := range instancesInFile {

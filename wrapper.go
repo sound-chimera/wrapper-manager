@@ -4,17 +4,15 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"github.com/artdarek/go-unzip"
 	"github.com/creack/pty"
 	"github.com/gofrs/uuid/v5"
 	log "github.com/sirupsen/logrus"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
+	"path/filepath"
 )
 
 func parseStorefrontID(id string) string {
@@ -28,7 +26,7 @@ func parseStorefrontID(id string) string {
 		StorefrontId int    `json:"storefrontId"`
 	}
 	var mapping []StorefrontMapping
-	file, err := os.ReadFile("data/storefront_ids.json")
+	file, err := os.ReadFile(filepath.Join(DATA_DIR, "storefront_ids.json"))
 	if err != nil {
 		panic(err)
 	}
@@ -44,31 +42,9 @@ func parseStorefrontID(id string) string {
 	return ""
 }
 
-func PrepareWrapper(mirror bool) {
-	var wrapperZipPath string
-	if runtime.GOARCH == "amd64" {
-		wrapperZipPath = "data/wrapper-x86_64.zip"
-	} else if runtime.GOARCH == "arm64" {
-		wrapperZipPath = "data/wrapper-arm64.zip"
-	}
-	if _, err := os.Stat("data/wrapper/wrapper"); os.IsNotExist(err) {
-		if _, err := os.Stat(wrapperZipPath); os.IsNotExist(err) {
-			DownloadWrapperRelease(mirror)
-		}
-		err = unzip.New(wrapperZipPath, "data/wrapper").Extract()
-		if err != nil {
-			panic(err)
-		}
-		err = os.Chmod("data/wrapper/wrapper", 0777)
-		if err != nil {
-			panic(err)
-		}
-	}
-}
-
 func WrapperInitial(account string, password string) {
 	id := uuid.NewV5(uuid.FromStringOrNil("77777777-7777-7777-7777-77777777"), account)
-	err := os.MkdirAll("data/wrapper/rootfs/data/instances/"+id.String(), 0777)
+	err := os.MkdirAll(filepath.Join(DATA_DIR, "instances", id.String()), 0777)
 	if err != nil {
 		panic(err)
 	}
@@ -83,7 +59,7 @@ func WrapperInitial(account string, password string) {
 	args := []string{
 		"-H0.0.0.0",
 		fmt.Sprintf("-L%s:%s", account, password),
-		fmt.Sprintf("-B%s", "/data/instances/"+instance.Id),
+		fmt.Sprintf("-B%s", filepath.Join(DATA_DIR, "instances", instance.Id)),
 		fmt.Sprintf("-D%d", instance.DecryptPort),
 		fmt.Sprintf("-M%d", instance.M3U8Port),
 		fmt.Sprintf("-I%s", DeviceInfo),
@@ -94,8 +70,8 @@ func WrapperInitial(account string, password string) {
 		args = append(args, fmt.Sprintf("-P%s", PROXY))
 	}
 
-	cmd := exec.Command("./wrapper", args...)
-	cmd.Dir = "data/wrapper/"
+	cmd := exec.Command(WRAPPER_BINARY, args...)
+	cmd.Env = append(cmd.Environ(), "DEV_DIR=" + DEV_DIR)
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
@@ -124,7 +100,7 @@ func WrapperStart(id string) {
 
 	args := []string{
 		"-H0.0.0.0",
-		fmt.Sprintf("-B%s", "/data/instances/"+id),
+		fmt.Sprintf("-B%s", filepath.Join(DATA_DIR, "instances", id)),
 		fmt.Sprintf("-D%d", instance.DecryptPort),
 		fmt.Sprintf("-M%d", instance.M3U8Port),
 		fmt.Sprintf("-I%s", DeviceInfo),
@@ -134,8 +110,8 @@ func WrapperStart(id string) {
 		args = append(args, fmt.Sprintf("-P%s", PROXY))
 	}
 
-	cmd := exec.Command("./wrapper", args...)
-	cmd.Dir = "data/wrapper/"
+	cmd := exec.Command(WRAPPER_BINARY, args...)
+	cmd.Env = append(cmd.Environ(), "DEV_DIR=" + DEV_DIR)
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
@@ -175,7 +151,7 @@ func handleOutput(reader io.Reader, instance *WrapperInstance) {
 }
 
 func wrapperReady(instance *WrapperInstance) {
-	storefrontID, err := os.ReadFile(fmt.Sprintf("data/wrapper/rootfs/data/instances/%s/STOREFRONT_ID", instance.Id))
+	storefrontID, err := os.ReadFile(filepath.Join(DATA_DIR, "instances", instance.Id, "STOREFRONT_ID"))
 	if err != nil {
 		panic(err)
 	}
@@ -217,62 +193,14 @@ func KillWrapper(id string) error {
 }
 
 func provide2FACode(id string, code string) {
-	err := os.WriteFile("data/wrapper/rootfs/data/instances/"+id+"/2fa.txt", []byte(code), 0777)
+	err := os.WriteFile(filepath.Join(DATA_DIR, "instances", id, "2fa.txt"), []byte(code), 0666)
 	if err != nil {
 		panic(err)
 	}
 }
 
 func RemoveWrapperData(id string) {
-	err := os.RemoveAll("data/wrapper/rootfs/data/instances/" + id)
-	if err != nil {
-		panic(err)
-	}
-}
-
-func DownloadWrapperRelease(mirror bool) {
-	var resp *http.Response
-	if runtime.GOARCH == "amd64" {
-		var err error
-		resp, err = GetHttpClient().Get("https://api.github.com/repos/WorldObservationLog/wrapper/releases/latest")
-		if err != nil {
-			panic(err)
-		}
-	} else if runtime.GOARCH == "arm64" {
-		var err error
-		resp, err = GetHttpClient().Get("https://api.github.com/repos/WorldObservationLog/wrapper/releases/tags/Wrapper.arm64.latest")
-		if err != nil {
-			panic(err)
-		}
-	} else {
-		panic("unsupported arch")
-	}
-	buf := new(strings.Builder)
-	_, err := io.Copy(buf, resp.Body)
-	var info struct {
-		Assets []map[string]interface{} `json:"assets"`
-	}
-	err = json.Unmarshal([]byte(buf.String()), &info)
-	if err != nil {
-		panic(err)
-	}
-	downloadUrl := info.Assets[0]["browser_download_url"]
-	if mirror {
-		downloadUrl = strings.Replace(downloadUrl.(string), "github.com", "gh-proxy.com/github.com", -1)
-	}
-	wrapperResp, err := GetHttpClient().Get(downloadUrl.(string))
-	if err != nil {
-		panic(err)
-	}
-	binary, err := io.ReadAll(wrapperResp.Body)
-	if runtime.GOARCH == "amd64" {
-		err = os.WriteFile("data/wrapper-x86_64.zip", binary, 0777)
-	} else if runtime.GOARCH == "arm64" {
-		err = os.WriteFile("data/wrapper-arm64.zip", binary, 0777)
-	} else {
-		panic("unsupported arch")
-	}
-
+	err := os.RemoveAll(filepath.Join(DATA_DIR, "instances", id))
 	if err != nil {
 		panic(err)
 	}
@@ -284,7 +212,7 @@ func DownloadStorefrontIds() {
 		panic(err)
 	}
 	ids, err := io.ReadAll(resp.Body)
-	err = os.WriteFile("data/storefront_ids.json", ids, 0777)
+	err = os.WriteFile(filepath.Join(DATA_DIR, "storefront_ids.json"), ids, 0666)
 	if err != nil {
 		panic(err)
 	}

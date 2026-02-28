@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 var Instances []*WrapperInstance
@@ -22,18 +23,18 @@ func SaveInstances() {
 	if err != nil {
 		panic(err)
 	}
-	err = os.WriteFile("data/instances.json", instances, 0777)
+	err = os.WriteFile(filepath.Join(DATA_DIR, "instances.json"), instances, 0666)
 	if err != nil {
 		panic(err)
 	}
 }
 
 func LoadInstance() []WrapperInstance {
-	if _, err := os.Stat("data/instances.json"); os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(DATA_DIR, "instances.json")); os.IsNotExist(err) {
 		return make([]WrapperInstance, 0)
 	}
 	var instances []WrapperInstance
-	content, err := os.ReadFile("data/instances.json")
+	content, err := os.ReadFile(filepath.Join(DATA_DIR, "instances.json"))
 	if err != nil {
 		panic(err)
 	}
